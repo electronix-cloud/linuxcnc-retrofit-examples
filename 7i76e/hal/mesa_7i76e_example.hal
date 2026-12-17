@@ -1,0 +1,50 @@
+# EXAMPLE ONLY - untested on hardware. Mesa 7I76E over Ethernet, 3 step/dir axes.
+# Check every pin name with "halcmd show pin hm2" on your own machine.
+# Mesa now sells the 7I76EU in place of the 7I76E. If your card reports a different
+# board name, change hm2_7i76e.0 everywhere in this file.
+
+loadrt [KINS]KINEMATICS
+loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS num_dio=4 num_aio=1
+loadrt hostmot2
+# Card IP address: 192.168.1.121 as shipped (hm2_eth man page); 10.10.10.10 is a
+# common alternative. It is set in [HOSTMOT2]IPADDR in the INI file.
+# Use a dedicated network interface with only a cable to the card.
+loadrt hm2_eth board_ip=[HOSTMOT2]IPADDR config="num_encoders=1 num_pwmgens=0 num_stepgens=3 sserial_port_0=0XXX"
+
+addf hm2_7i76e.0.read          servo-thread
+addf motion-command-handler    servo-thread
+addf motion-controller         servo-thread
+addf hm2_7i76e.0.write         servo-thread
+
+setp hm2_7i76e.0.watchdog.timeout_ns 5000000
+
+# ---- Joint 0 (X), position mode stepgen ----
+setp hm2_7i76e.0.stepgen.00.control-type   0
+setp hm2_7i76e.0.stepgen.00.position-scale [JOINT_0]SCALE
+setp hm2_7i76e.0.stepgen.00.maxvel         [JOINT_0]STEPGEN_MAXVEL
+setp hm2_7i76e.0.stepgen.00.maxaccel       [JOINT_0]STEPGEN_MAXACCEL
+setp hm2_7i76e.0.stepgen.00.steplen        [JOINT_0]STEPLEN
+setp hm2_7i76e.0.stepgen.00.stepspace      [JOINT_0]STEPSPACE
+setp hm2_7i76e.0.stepgen.00.dirsetup       [JOINT_0]DIRSETUP
+setp hm2_7i76e.0.stepgen.00.dirhold        [JOINT_0]DIRHOLD
+net x-pos-cmd  joint.0.motor-pos-cmd              => hm2_7i76e.0.stepgen.00.position-cmd
+net x-pos-fb   hm2_7i76e.0.stepgen.00.position-fb => joint.0.motor-pos-fb
+net x-enable   joint.0.amp-enable-out             => hm2_7i76e.0.stepgen.00.enable
+# Repeat for stepgen.01 (joint.1, Y) and stepgen.02 (joint.2, Z).
+
+# ---- Field I/O on the 7I76 serial I/O (sserial) ----
+# The e-stop chain is hard-wired; input-00 only reads the safety relay "OK" contact.
+net estop-ok      hm2_7i76e.0.7i76.0.0.input-00 => iocontrol.0.emc-enable-in
+net x-home-sw     hm2_7i76e.0.7i76.0.0.input-01 => joint.0.home-sw-in
+net y-home-sw     hm2_7i76e.0.7i76.0.0.input-02 => joint.1.home-sw-in
+net z-home-sw     hm2_7i76e.0.7i76.0.0.input-03 => joint.2.home-sw-in
+# halui.machine.is-on needs HALUI = halui in the [HAL] section of the INI file.
+net machine-on    halui.machine.is-on           => hm2_7i76e.0.7i76.0.0.output-00
+net coolant-flood iocontrol.0.coolant-flood     => hm2_7i76e.0.7i76.0.0.output-01
+
+# ---- Spindle: isolated analog 0-10 V, enable, direction ----
+setp hm2_7i76e.0.7i76.0.0.spinout-scalemax [SPINDLE_0]MAX_RPM
+setp hm2_7i76e.0.7i76.0.0.spinout-maxlim   [SPINDLE_0]MAX_RPM
+net spindle-speed spindle.0.speed-out-abs => hm2_7i76e.0.7i76.0.0.spinout
+net spindle-on    spindle.0.on            => hm2_7i76e.0.7i76.0.0.spinena
+net spindle-ccw   spindle.0.reverse       => hm2_7i76e.0.7i76.0.0.spindir

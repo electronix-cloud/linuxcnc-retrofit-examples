@@ -1,0 +1,44 @@
+; EXAMPLE ONLY - untested on hardware. Generic carousel changer.
+; Called by the remapped M6 (see atc_example.ini). change_prolog passes #<selected_pocket>.
+; Needs: num_dio>=4 and num_aio>=1 on motmod.
+; M19 needs a quadrature spindle encoder and spindle orient wired in HAL (not shown here).
+; #<selected_pocket> is the tool table index (LinuxCNC docs: a legacy name), not always the
+; physical carousel pocket. Map it to your pocket number here or in the ladder.
+; Digital outputs: P0 = drawbar release, P1 = carousel index request
+; Digital inputs:  P0 = drawbar unclamped, P1 = carousel in position, P2 = drawbar clamped
+; Analog output:   E0 = target pocket number, read by the ladder
+o<toolchange> sub
+  M5
+  ; orient spindle, wait up to 5 s
+  M19 R0 Q5
+  ; change height, machine coordinates
+  G53 G0 Z#<_ini[toolchange]z>
+
+  ; pocket number to the ladder, ask it to index, wait up to 30 s for "in position"
+  M68 E0 Q#<selected_pocket>
+  M64 P1
+  M66 P1 L3 Q30
+  M65 P1
+  o10 if [#5399 LT 0]
+    (abort, Tool change: carousel did not reach the pocket)
+  o10 endif
+
+  ; release drawbar, wait up to 5 s for "unclamped"
+  M64 P0
+  M66 P0 L3 Q5
+  o20 if [#5399 LT 0]
+    M65 P0
+    (abort, Tool change: drawbar did not release)
+  o20 endif
+
+  ; --- machine-specific swap move goes here (arm, umbrella or rack) ---
+
+  ; clamp, wait up to 5 s for "clamped"
+  M65 P0
+  M66 P2 L3 Q5
+  o30 if [#5399 LT 0]
+    (abort, Tool change: drawbar did not clamp)
+  o30 endif
+; a positive return value lets change_epilog commit the tool change
+o<toolchange> endsub [1]
+M2

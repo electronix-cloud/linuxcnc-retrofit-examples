@@ -1,0 +1,29 @@
+# EXAMPLE ONLY - untested on hardware. Pins between motion, ClassicLadder and the 7I76E.
+# Check every pin name with "halcmd show pin" on your own machine.
+
+loadrt classicladder_rt numPhysInputs=8 numPhysOutputs=8 numS32in=2 numS32out=2
+addf classicladder.0.refresh servo-thread
+# The ladder file is written and tested separately (see atc/ladder/README.md).
+loadusr classicladder --nogui atc_carousel.clp
+
+# Target pocket: M68 E0 writes a float, the ladder reads an s32.
+loadrt conv_float_s32
+addf conv-float-s32.0 servo-thread
+net pocket-target   motion.analog-out-00 => conv-float-s32.0.in
+net pocket-target-i conv-float-s32.0.out => classicladder.0.s32in-00
+
+net index-request   motion.digital-out-01         => classicladder.0.in-00
+net carousel-pulse  hm2_7i76e.0.7i76.0.0.input-10 => classicladder.0.in-01
+net carousel-home   hm2_7i76e.0.7i76.0.0.input-11 => classicladder.0.in-02
+net carousel-motor  classicladder.0.out-00        => hm2_7i76e.0.7i76.0.0.output-05
+net in-position     classicladder.0.out-01        => motion.digital-in-01
+
+net drawbar-release motion.digital-out-00         => hm2_7i76e.0.7i76.0.0.output-04
+net drawbar-open    hm2_7i76e.0.7i76.0.0.input-12 => motion.digital-in-00
+net drawbar-closed  hm2_7i76e.0.7i76.0.0.input-13 => motion.digital-in-02
+
+# T word handshake: prepare answered at once (the remap selects the pocket).
+net tool-prep-loop   iocontrol.0.tool-prepare => iocontrol.0.tool-prepared
+# With M6 remapped, the epilog still raises iocontrol's tool-change; answer it at once
+# (LinuxCNC remap docs: "loop change signals when remapping M6").
+net tool-change-loop iocontrol.0.tool-change  => iocontrol.0.tool-changed
